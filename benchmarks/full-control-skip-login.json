@@ -1,0 +1,99 @@
+﻿{
+    "Label":  "control-skip-login",
+    "Launches":  [
+                     {
+                         "Run":  1,
+                         "DisplayedMs":  1153,
+                         "ProcToJsMs":  3661,
+                         "ProcToMapMs":  5186,
+                         "OpenToMapMs":  4489,
+                         "MaxSkippedFrames":  0,
+                         "DaveyCount":  0
+                     },
+                     {
+                         "Run":  2,
+                         "DisplayedMs":  1158,
+                         "ProcToJsMs":  3575,
+                         "ProcToMapMs":  5321,
+                         "OpenToMapMs":  4670,
+                         "MaxSkippedFrames":  41,
+                         "DaveyCount":  1
+                     },
+                     {
+                         "Run":  3,
+                         "DisplayedMs":  1370,
+                         "ProcToJsMs":  3704,
+                         "ProcToMapMs":  5206,
+                         "OpenToMapMs":  4338,
+                         "MaxSkippedFrames":  37,
+                         "DaveyCount":  1
+                     },
+                     {
+                         "Run":  4,
+                         "DisplayedMs":  1183,
+                         "ProcToJsMs":  3584,
+                         "ProcToMapMs":  5157,
+                         "OpenToMapMs":  4459,
+                         "MaxSkippedFrames":  0,
+                         "DaveyCount":  0
+                     }
+                 ],
+    "Transitions":  [
+                        {
+                            "Step":  "Home: FAVORITES -\u003e NEARBY ROUTES",
+                            "SettledMs":  1005,
+                            "WallMs":  1350
+                        },
+                        {
+                            "Step":  "Home: NEARBY ROUTES -\u003e FAVORITES",
+                            "SettledMs":  1055,
+                            "WallMs":  1485
+                        },
+                        {
+                            "Step":  "Home -\u003e Search/Directions",
+                            "SettledMs":  579,
+                            "WallMs":  976
+                        },
+                        {
+                            "Step":  "Search: DIRECTIONS -\u003e LINES",
+                            "SettledMs":  1121,
+                            "WallMs":  1675
+                        },
+                        {
+                            "Step":  "Search: LINES -\u003e STATIONS",
+                            "SettledMs":  1574,
+                            "WallMs":  1979
+                        },
+                        {
+                            "Step":  "Search: STATIONS -\u003e DIRECTIONS",
+                            "SettledMs":  1120,
+                            "WallMs":  1420
+                        },
+                        {
+                            "Step":  "Directions: Open origin input",
+                            "SettledMs":  1061,
+                            "WallMs":  1412
+                        },
+                        {
+                            "Step":  "Autocomplete: Type \u0027Dizengoff\u0027",
+                            "SettledMs":  658,
+                            "WallMs":  1417
+                        },
+                        {
+                            "Step":  "Select origin station",
+                            "SettledMs":  999,
+                            "WallMs":  1305
+                        },
+                        {
+                            "Step":  "Autocomplete: Type \u0027Savidor\u0027",
+                            "SettledMs":  760,
+                            "WallMs":  1443
+                        },
+                        {
+                            "Step":  "Select dest -\u003e Route results",
+                            "SettledMs":  906,
+                            "WallMs":  1256
+                        }
+                    ],
+    "CrashBufferEmpty":  true
+}

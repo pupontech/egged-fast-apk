@@ -1,0 +1,3 @@
+11-30 17:06:27.398   551   568 I ActivityTaskManager: Displayed com.egged.egg/co.hopon.activity.RPMainActivity for user 0: +2s446ms
+11-30 17:06:33.096   551   568 I ActivityTaskManager: Displayed com.egged.egg/co.hopon.activity.RPMainActivity for user 0: +2s254ms
+11-30 17:06:42.755   551   568 I ActivityTaskManager: Displayed com.egged.egg/co.hopon.activity.RPMainActivity for user 0: +2s342ms

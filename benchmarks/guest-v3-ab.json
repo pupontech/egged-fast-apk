@@ -1,0 +1,26 @@
+﻿[
+    {
+        "Run":  1,
+        "DisplayedMs":  458,
+        "ProcToJsMs":  3422,
+        "ProcToMapMs":  4583
+    },
+    {
+        "Run":  2,
+        "DisplayedMs":  687,
+        "ProcToJsMs":  1396,
+        "ProcToMapMs":  2470
+    },
+    {
+        "Run":  3,
+        "DisplayedMs":  756,
+        "ProcToJsMs":  1456,
+        "ProcToMapMs":  2598
+    },
+    {
+        "Run":  4,
+        "DisplayedMs":  669,
+        "ProcToJsMs":  1335,
+        "ProcToMapMs":  2600
+    }
+]

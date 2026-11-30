@@ -1,0 +1,99 @@
+﻿{
+    "Label":  "guest-v4",
+    "Launches":  [
+                     {
+                         "Run":  1,
+                         "DisplayedMs":  535,
+                         "ProcToJsMs":  1225,
+                         "ProcToMapMs":  2188,
+                         "OpenToMapMs":  2231,
+                         "MaxSkippedFrames":  33,
+                         "DaveyCount":  2
+                     },
+                     {
+                         "Run":  2,
+                         "DisplayedMs":  480,
+                         "ProcToJsMs":  1223,
+                         "ProcToMapMs":  2366,
+                         "OpenToMapMs":  2398,
+                         "MaxSkippedFrames":  34,
+                         "DaveyCount":  1
+                     },
+                     {
+                         "Run":  3,
+                         "DisplayedMs":  613,
+                         "ProcToJsMs":  1273,
+                         "ProcToMapMs":  2227,
+                         "OpenToMapMs":  2280,
+                         "MaxSkippedFrames":  0,
+                         "DaveyCount":  1
+                     },
+                     {
+                         "Run":  4,
+                         "DisplayedMs":  484,
+                         "ProcToJsMs":  1251,
+                         "ProcToMapMs":  2248,
+                         "OpenToMapMs":  2294,
+                         "MaxSkippedFrames":  30,
+                         "DaveyCount":  1
+                     }
+                 ],
+    "Transitions":  [
+                        {
+                            "Step":  "Home: FAVORITES -\u003e NEARBY ROUTES",
+                            "SettledMs":  623,
+                            "WallMs":  1125
+                        },
+                        {
+                            "Step":  "Home: NEARBY ROUTES -\u003e FAVORITES",
+                            "SettledMs":  1150,
+                            "WallMs":  1508
+                        },
+                        {
+                            "Step":  "Home -\u003e Search/Directions",
+                            "SettledMs":  1396,
+                            "WallMs":  1697
+                        },
+                        {
+                            "Step":  "Search: DIRECTIONS -\u003e LINES",
+                            "SettledMs":  975,
+                            "WallMs":  1351
+                        },
+                        {
+                            "Step":  "Search: LINES -\u003e STATIONS",
+                            "SettledMs":  1316,
+                            "WallMs":  1638
+                        },
+                        {
+                            "Step":  "Search: STATIONS -\u003e DIRECTIONS",
+                            "SettledMs":  1068,
+                            "WallMs":  1426
+                        },
+                        {
+                            "Step":  "Directions: Open origin input",
+                            "SettledMs":  1038,
+                            "WallMs":  1364
+                        },
+                        {
+                            "Step":  "Autocomplete: Type \u0027Dizengoff\u0027",
+                            "SettledMs":  653,
+                            "WallMs":  1393
+                        },
+                        {
+                            "Step":  "Select origin station",
+                            "SettledMs":  968,
+                            "WallMs":  1271
+                        },
+                        {
+                            "Step":  "Autocomplete: Type \u0027Savidor\u0027",
+                            "SettledMs":  748,
+                            "WallMs":  1410
+                        },
+                        {
+                            "Step":  "Select dest -\u003e Route results",
+                            "SettledMs":  911,
+                            "WallMs":  1259
+                        }
+                    ],
+    "CrashBufferEmpty":  true
+}
