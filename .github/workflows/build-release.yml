@@ -60,7 +60,7 @@ jobs:
           if [[ -n "${{ inputs.apk_url }}" ]]; then
             curl -fsSL -o upstream/com.egged.egg.xapk "${{ inputs.apk_url }}"
           else
-            ./tools/apkeep -a com.egged.egg -d apk-pure -o 'acknowledge_dangers=true' upstream/
+            ./tools/apkeep -a com.egged.egg -d apk-pure -o 'acknowledge_dangers=true,arch=arm64-v8a' upstream/
           fi
           INPUT_FILE="$(find upstream -maxdepth 1 \( -name '*.xapk' -o -name '*.apk' \) | head -n 1)"
           [[ -n "$INPUT_FILE" ]] || { echo "No APK/XAPK downloaded"; exit 1; }
