@@ -21,16 +21,25 @@ mkdir -p "$WORK_DIR/splits" "$DIST_DIR"
 echo "=== 1. Extracting APK / XAPK ==="
 if [[ "$INPUT_FILE" == *.xapk ]] || unzip -l "$INPUT_FILE" | grep -q 'com\.egged\.egg\.apk'; then
   unzip -o -q "$INPUT_FILE" -d "$WORK_DIR/xapk"
+  echo "  XAPK contents:"
+  find "$WORK_DIR/xapk" -maxdepth 2 -name '*.apk' -print
   BASE_APK="$(find "$WORK_DIR/xapk" -name 'com.egged.egg.apk' -o -name 'base.apk' | head -n 1)"
-  ARM64_APK="$(find "$WORK_DIR/xapk" -name '*arm64_v8a*.apk' | head -n 1)"
-  DENSITY_APK="$(find "$WORK_DIR/xapk" -name '*xxhdpi*.apk' | head -n 1 || true)"
+  ARM64_APK="$(find "$WORK_DIR/xapk" -iname '*arm64*.apk' | head -n 1 || true)"
+  DENSITY_APK="$(find "$WORK_DIR/xapk" -iname '*xxhdpi*.apk' | head -n 1 || true)"
   if [[ -z "$DENSITY_APK" ]]; then
-    DENSITY_APK="$(find "$WORK_DIR/xapk" -name '*xxxhdpi*.apk' -o -name '*xhdpi*.apk' | head -n 1 || true)"
+    DENSITY_APK="$(find "$WORK_DIR/xapk" -iname '*xxxhdpi*.apk' -o -iname '*xhdpi*.apk' | head -n 1 || true)"
   fi
   [[ -n "$BASE_APK" ]] || { echo "Base APK not found in XAPK"; exit 1; }
-  [[ -n "$ARM64_APK" ]] || { echo "arm64_v8a split not found in XAPK"; exit 1; }
   cp "$BASE_APK" "$WORK_DIR/splits/com.egged.egg.apk"
-  cp "$ARM64_APK" "$WORK_DIR/splits/config.arm64_v8a.apk"
+  if [[ -n "$ARM64_APK" ]]; then
+    cp "$ARM64_APK" "$WORK_DIR/splits/config.arm64_v8a.apk"
+  else
+    # Copy any other non-base splits if APKPure bundled universal/other splits
+    for extra in "$WORK_DIR"/xapk/*.apk; do
+      [[ "$(basename "$extra")" == "$(basename "$BASE_APK")" ]] && continue
+      cp "$extra" "$WORK_DIR/splits/$(basename "$extra")"
+    done
+  fi
   if [[ -n "$DENSITY_APK" ]]; then
     cp "$DENSITY_APK" "$WORK_DIR/splits/$(basename "$DENSITY_APK")"
   fi
