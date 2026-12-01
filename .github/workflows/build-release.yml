@@ -1,0 +1,156 @@
+name: Build & Release Fast Guest APK
+
+on:
+  schedule:
+    # Check every 12 hours for new com.egged.egg releases
+    - cron: '0 */12 * * *'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Force rebuild & re-release even if this version tag already exists'
+        required: false
+        default: false
+        type: boolean
+      apk_url:
+        description: 'Optional direct .xapk/.apk download URL (leave empty to fetch latest via apkeep)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js & install hermes-compiler
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install build tools (apkeep, apktool, APKEditor, hermesc)
+        run: |
+          mkdir -p tools
+          curl -fsSL -o tools/apkeep https://github.com/EFForg/apkeep/releases/latest/download/apkeep-x86_64-unknown-linux-gnu
+          chmod +x tools/apkeep
+          curl -fsSL -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
+          curl -fsSL -o tools/APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar
+          npm install --no-save hermes-compiler@250829098.0.16
+          chmod +x node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
+
+          # Ensure Android build-tools (aapt2, zipalign, apksigner) are on PATH
+          BT_DIR="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)"
+          echo "Using Android build-tools: $BT_DIR"
+          echo "$BT_DIR" >> "$GITHUB_PATH"
+
+      - name: Fetch latest com.egged.egg package
+        id: fetch
+        run: |
+          mkdir -p upstream
+          if [[ -n "${{ inputs.apk_url }}" ]]; then
+            curl -fsSL -o upstream/com.egged.egg.xapk "${{ inputs.apk_url }}"
+          else
+            ./tools/apkeep -a com.egged.egg -d apk-pure upstream/
+          fi
+          INPUT_FILE="$(find upstream -maxdepth 1 \( -name '*.xapk' -o -name '*.apk' \) | head -n 1)"
+          [[ -n "$INPUT_FILE" ]] || { echo "No APK/XAPK downloaded"; exit 1; }
+          echo "input_file=$INPUT_FILE" >> "$GITHUB_OUTPUT"
+
+          # Inspect versionName before full build
+          if [[ "$INPUT_FILE" == *.xapk ]]; then
+            unzip -o -q -j "$INPUT_FILE" "com.egged.egg.apk" -d upstream/probe || unzip -o -q -j "$INPUT_FILE" "base.apk" -d upstream/probe
+            PROBE_APK="$(find upstream/probe -name '*.apk' | head -n 1)"
+          else
+            PROBE_APK="$INPUT_FILE"
+          fi
+          BADGING="$(aapt2 dump badging "$PROBE_APK")"
+          VERSION_NAME="$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+          VERSION_CODE="$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)"
+          echo "Detected upstream version: $VERSION_NAME ($VERSION_CODE)"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Check if release already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.fetch.outputs.version_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $TAG does not exist yet."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build patched standalone ARM64 APKs
+        id: build
+        if: steps.check.outputs.exists == 'false' || inputs.force_rebuild == true
+        env:
+          INPUT_FILE: ${{ steps.fetch.outputs.input_file }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          APKTOOL_JAR: ${{ github.workspace }}/tools/apktool.jar
+          APKEDITOR_JAR: ${{ github.workspace }}/tools/APKEditor.jar
+          HERMESC_BIN: ${{ github.workspace }}/node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
+        run: |
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > /tmp/signing.keystore
+          trap 'rm -f /tmp/signing.keystore' EXIT
+          KEYSTORE_PATH=/tmp/signing.keystore bash scripts/build_linux.sh
+
+      - name: Publish GitHub Release (Obtainium-compatible)
+        if: steps.check.outputs.exists == 'false' || inputs.force_rebuild == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.build.outputs.version_name }}"
+          TITLE="v${{ steps.build.outputs.version_name }} (Fast Guest Route-Planner)"
+          NOTES="$(cat <<EOF
+          Automated guest-fast standalone ARM64 build of \`com.egged.egg\` **${{ steps.build.outputs.version_name }}** (\`versionCode=${{ steps.build.outputs.version_code }}\`).
+
+          ### Included APKs
+          - **\`$(basename "${{ steps.build.outputs.device_apk }}")\`** — **Real ARM64 Android phones** (\`extractNativeLibs=false\`, 16 KB aligned, recommended for Obtainium)
+          - **\`$(basename "${{ steps.build.outputs.emulator_apk }}")\`** — **Android emulators / fallback** (\`extractNativeLibs=true\`)
+
+          ### Optimizations Applied
+          - Precompiled Hermes HBC bytecode (\`STORED\`, 4 KB aligned)
+          - All \`classes*.dex\` stored uncompressed (\`STORED\`) for zero-copy ART \`mmap\`
+          - Direct \`MAIN\`/\`LAUNCHER\` on \`co.hopon.busnearby_sdk.MainActivity\`
+          - Removed Braze, AppsFlyer, RavPass/IsraPass login/payment init, throwaway WebView init, \`SMSProvider\`, \`PicassoProvider\`, \`WorkManagerInitializer\`, and 11 Firebase telemetry/Crashlytics/FIAM/Analytics/Sessions registrars
+          - Early \`ReactHost.start()\` pre-warm in \`RavPassApp.onCreate()\`
+          - \`HttpLoggingInterceptor.Level.BODY\` → \`NONE\`
+          - \`hideQR=true\` & \`hideDrawer=true\` guest planner mode
+
+          ### SHA-256
+          \`\`\`
+          $(cat dist/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+          )"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "${{ steps.build.outputs.device_apk }}" \
+              "${{ steps.build.outputs.emulator_apk }}" \
+              dist/SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" \
+              "${{ steps.build.outputs.device_apk }}" \
+              "${{ steps.build.outputs.emulator_apk }}" \
+              dist/SHA256SUMS.txt \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi

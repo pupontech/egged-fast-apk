@@ -4,9 +4,29 @@ An optimized, login-free standalone ARM64 build of the Egged / Bus Nearby Androi
 
 ---
 
-## Download APKs
+## Auto-Updates with Obtainium (Recommended)
 
-Download from the **[Latest Release (`v10.2.30-guest-v4`)](https://github.com/pupontech/egged-fast-apk/releases/tag/v10.2.30-guest-v4)**:
+This repository automatically checks for new `com.egged.egg` versions every 12 hours via [GitHub Actions](.github/workflows/build-release.yml), patches & compiles the new release with the **same persistent signing key**, and publishes it to GitHub Releases so **Obtainium** can update it in place.
+
+### Setup in Obtainium
+1. Open **Obtainium** → **Add App**
+2. Paste the repository URL:
+   ```
+   https://github.com/pupontech/egged-fast-apk
+   ```
+3. Under **Filter APKs by Regular Expression**, enter:
+   ```
+   arm64-device\.apk$
+   ```
+4. Tap **Add** (or import [`obtainium-config.json`](obtainium-config.json) via Obtainium → **Import/Export**).
+
+*(First-time install only: uninstall the official Play Store version of `com.egged.egg` first because this build uses a different signing key. All future updates from this repo will install in place.)*
+
+---
+
+## Manual Download
+
+Download from the **[Latest Release](https://github.com/pupontech/egged-fast-apk/releases/latest)**:
 
 | APK | Target | Size | SHA-256 |
 | :--- | :--- | ---: | :--- |
