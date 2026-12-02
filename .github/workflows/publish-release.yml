@@ -1,0 +1,88 @@
+name: Promote Runtime-Smoked Release Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: 'Successful Build Release Candidate run ID from trusted main'
+        required: true
+        type: string
+      candidate_manifest_sha256:
+        description: 'Exact SHA-256 from candidate.sha256 in that run artifact'
+        required: true
+        type: string
+      device_smoke_evidence:
+        description: 'Use fields: device=...; android=...; install=...; launch=...; route=...'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout current trusted main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Java for APK identity checks
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+
+      - name: Install Android build-tools
+        run: |
+          set -euo pipefail
+          set +o pipefail
+          yes | sdkmanager --install 'build-tools;35.0.0'
+          SDK_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          test "$SDK_STATUS" -eq 0
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Download candidate from exact run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ inputs.candidate_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          RUN_ATTEMPT="$(gh run view "$RUN_ID" --repo "$REPOSITORY" --json attempt --jq .attempt)"
+          [[ "$RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          mkdir -p candidate-download
+          gh run download "$RUN_ID" --repo "$REPOSITORY" \
+            --name "release-candidate-$RUN_ID-$RUN_ATTEMPT" --dir candidate-download
+
+      - name: Verify and publish immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ inputs.candidate_run_id }}
+          EXPECTED_DIGEST: ${{ inputs.candidate_manifest_sha256 }}
+          SMOKE_EVIDENCE: ${{ inputs.device_smoke_evidence }}
+          EXPECTED_RELEASE_SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_candidate.py publish \
+            --candidate-dir candidate-download --run-id "$RUN_ID" \
+            --expected-digest "$EXPECTED_DIGEST" --repository "$REPOSITORY" \
+            --expected-signer "$EXPECTED_RELEASE_SIGNER_SHA256" \
+            --smoke-evidence "$SMOKE_EVIDENCE"

@@ -1,0 +1,7 @@
+12-02 19:01:00.000  100  100 I ActivityTaskManager: Transition requested type = OPEN com.egged.egg
+12-02 19:01:00.250  100  100 I art: com.egged.egg: Using CollectorTypeCC GC
+12-02 19:01:00.510  100  100 I ActivityTaskManager: Displayed com.egged.egg/.MainActivity: +510ms
+12-02 19:01:01.300  100  100 I ReactNativeJS: Running "BusNearbySDK"
+12-02 19:01:02.200  100  100 I AirMapViewLegacy onMapReady
+12-02 19:01:02.300  100  100 I Choreographer: Skipped 14 frames
+12-02 19:01:02.400  100  100 W OpenGLRenderer: Davey! duration=80ms

@@ -1,156 +1,213 @@
-name: Build & Release Fast Guest APK
+name: Build Release Candidate
 
 on:
+  pull_request:
   schedule:
-    # Check every 12 hours for new com.egged.egg releases
     - cron: '0 */12 * * *'
   workflow_dispatch:
     inputs:
-      force_rebuild:
-        description: 'Force rebuild & re-release even if this version tag already exists'
+      release_version_name:
+        description: 'Final Android versionName (upstream name or upstream name plus .revision)'
         required: false
-        default: false
-        type: boolean
+        type: string
+      release_version_code:
+        description: 'Final Android versionCode; must exceed upstream and every prior promoted code'
+        required: false
+        type: string
       apk_url:
-        description: 'Optional direct .xapk/.apk download URL (leave empty to fetch latest via apkeep)'
+        description: 'Optional HTTPS URL for a verified ARM64 APK/XAPK recovery source'
         required: false
-        default: ''
         type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-candidate-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-release:
+  checks:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check the build and benchmark scripts
+        run: |
+          bash -n scripts/build_linux.sh
+          python3 -B -m unittest discover -s scripts/tests -p 'test_*.py'
+          pwsh -NoProfile -File scripts/tests/test_benchmark_parser.ps1
+
+  build-candidate:
+    if: github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted main commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Node.js & install hermes-compiler
-        uses: actions/setup-node@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
 
-      - name: Install build tools (apkeep, apktool, APKEditor, hermesc)
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+
+      - name: Install pinned build tools
         run: |
+          set -euo pipefail
           mkdir -p tools
-          curl -fsSL -o tools/apkeep https://github.com/EFForg/apkeep/releases/latest/download/apkeep-x86_64-unknown-linux-gnu
+          curl -fsSL -o tools/apkeep https://github.com/EFForg/apkeep/releases/download/0.18.0/apkeep-x86_64-unknown-linux-gnu
+          echo 'c1e89d5cad5852bdbec44617c56fcf0fbd12edfd4bfd9f399f8e852f0b3bee27  tools/apkeep' | sha256sum -c -
           chmod +x tools/apkeep
           curl -fsSL -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
+          echo 'dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  tools/apktool.jar' | sha256sum -c -
           curl -fsSL -o tools/APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar
-          npm install --no-save hermes-compiler@250829098.0.16
+          echo 'a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67  tools/APKEditor.jar' | sha256sum -c -
+          npm install --no-save --ignore-scripts hermes-compiler@250829098.0.16
           chmod +x node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
-
-          # Ensure Android build-tools (aapt2, zipalign, apksigner) are on PATH
-          BT_DIR="$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)"
-          echo "Using Android build-tools: $BT_DIR"
+          set +o pipefail
+          yes | sdkmanager --install 'build-tools;35.0.0'
+          SDK_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          test "$SDK_STATUS" -eq 0
+          BT_DIR="${ANDROID_HOME}/build-tools/35.0.0"
           echo "$BT_DIR" >> "$GITHUB_PATH"
 
-      - name: Fetch latest com.egged.egg package
+      - name: Fetch upstream package
         id: fetch
+        env:
+          APK_URL: ${{ inputs.apk_url }}
         run: |
+          set -euo pipefail
           mkdir -p upstream
-          if [[ -n "${{ inputs.apk_url }}" ]]; then
-            curl -fsSL -o upstream/com.egged.egg.xapk "${{ inputs.apk_url }}"
+          if [[ -n "$APK_URL" ]]; then
+            [[ "$APK_URL" == https://* ]] || { echo 'apk_url must use HTTPS'; exit 1; }
+            INPUT_FILE=upstream/manual-input
+            curl -fsSL --proto '=https' --proto-redir '=https' --output "$INPUT_FILE" -- "$APK_URL"
           else
             ./tools/apkeep -a com.egged.egg -d apk-pure -o 'acknowledge_dangers=true,arch=arm64-v8a' upstream/
+            INPUT_FILE="$(find upstream -maxdepth 1 \( -name '*.xapk' -o -name '*.apk' \) -type f | head -n 1)"
           fi
-          INPUT_FILE="$(find upstream -maxdepth 1 \( -name '*.xapk' -o -name '*.apk' \) | head -n 1)"
-          [[ -n "$INPUT_FILE" ]] || { echo "No APK/XAPK downloaded"; exit 1; }
+          test -n "$INPUT_FILE"
           echo "input_file=$INPUT_FILE" >> "$GITHUB_OUTPUT"
+          PROBE_ROOT="$(mktemp -d "$RUNNER_TEMP/source-probe.XXXXXX")"
+          python3 scripts/apk_inputs.py prepare "$INPUT_FILE" "$PROBE_ROOT/staged" > "$PROBE_ROOT/source.json"
+          python3 - "$PROBE_ROOT/source.json" "$GITHUB_OUTPUT" <<'PY'
+          import json, pathlib, sys
+          source = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          if source.get('package_name') != 'com.egged.egg':
+              raise SystemExit('Unexpected upstream package name')
+          with pathlib.Path(sys.argv[2]).open('a') as output:
+              print(f"version_name={source['version_name']}\nversion_code={source['version_code']}", file=output)
+          PY
 
-          # Inspect versionName before full build
-          if [[ "$INPUT_FILE" == *.xapk ]]; then
-            unzip -o -q -j "$INPUT_FILE" "com.egged.egg.apk" -d upstream/probe || unzip -o -q -j "$INPUT_FILE" "base.apk" -d upstream/probe
-            PROBE_APK="$(find upstream/probe -name '*.apk' | head -n 1)"
-          else
-            PROBE_APK="$INPUT_FILE"
-          fi
-          BADGING="$(aapt2 dump badging "$PROBE_APK")"
-          VERSION_NAME="$(echo "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
-          VERSION_CODE="$(echo "$BADGING" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -n 1)"
-          echo "Detected upstream version: $VERSION_NAME ($VERSION_CODE)"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-
-      - name: Check if release already exists
-        id: check
+      - name: Skip identity already promoted
+        id: identity
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_NAME: ${{ steps.fetch.outputs.version_name }}
+          UPSTREAM_CODE: ${{ steps.fetch.outputs.version_code }}
+          REQUESTED_NAME: ${{ inputs.release_version_name }}
+          REQUESTED_CODE: ${{ inputs.release_version_code }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          TAG="v${{ steps.fetch.outputs.version_name }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          FINAL_NAME="${REQUESTED_NAME:-$UPSTREAM_NAME}"
+          FINAL_CODE="${REQUESTED_CODE:-$UPSTREAM_CODE}"
+          python3 - "$UPSTREAM_NAME" "$UPSTREAM_CODE" "$FINAL_NAME" "$FINAL_CODE" <<'PY'
+          import re, sys
+          upstream_name, upstream_code, final_name, final_code = sys.argv[1:]
+          if not re.fullmatch(re.escape(upstream_name) + r'(?:\.[1-9][0-9]*)?', final_name):
+              raise SystemExit('release_version_name must equal upstream versionName or append a positive numeric revision')
+          if not re.fullmatch(r'[1-9][0-9]*', final_code) or int(final_code) > 2147483647:
+              raise SystemExit('release_version_code must be a positive Android 32-bit signed integer')
+          if int(final_code) < int(upstream_code):
+              raise SystemExit('release_version_code must be >= upstream versionCode')
+          if (final_name != upstream_name) != (int(final_code) > int(upstream_code)):
+              raise SystemExit('same-upstream repair requires both a revised versionName and a higher versionCode')
+          PY
+          TAG="v${FINAL_NAME}"
+          if gh release view "$TAG" --repo "$REPOSITORY" --json tagName >/dev/null 2>&1 || \
+             gh api "repos/$REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Release identity $TAG already exists; refusing to rebuild or replace it."
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
           else
-            echo "Release $TAG does not exist yet."
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo 'skip=false' >> "$GITHUB_OUTPUT"
           fi
+          echo "release_version_name=$FINAL_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_version_code=$FINAL_CODE" >> "$GITHUB_OUTPUT"
 
-      - name: Build patched standalone ARM64 APKs
+      - name: Build signed release candidate
         id: build
-        if: steps.check.outputs.exists == 'false' || inputs.force_rebuild == true
+        if: steps.identity.outputs.skip != 'true'
         env:
           INPUT_FILE: ${{ steps.fetch.outputs.input_file }}
+          RELEASE_VERSION_NAME: ${{ steps.identity.outputs.release_version_name }}
+          RELEASE_VERSION_CODE: ${{ steps.identity.outputs.release_version_code }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASS }}
+          EXPECTED_RELEASE_SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
           APKTOOL_JAR: ${{ github.workspace }}/tools/apktool.jar
           APKEDITOR_JAR: ${{ github.workspace }}/tools/APKEditor.jar
           HERMESC_BIN: ${{ github.workspace }}/node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
         run: |
-          echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > /tmp/signing.keystore
-          trap 'rm -f /tmp/signing.keystore' EXIT
-          KEYSTORE_PATH=/tmp/signing.keystore bash scripts/build_linux.sh
+          set -euo pipefail
+          umask 077
+          KEYSTORE_PATH="$RUNNER_TEMP/signing.keystore"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          export KEYSTORE_PATH
+          python3 -c 'import base64,os,pathlib; data="".join(os.environ["KEYSTORE_B64"].split()); pathlib.Path(os.environ["KEYSTORE_PATH"]).write_bytes(base64.b64decode(data, validate=True))'
+          KEYSTORE_PATH="$KEYSTORE_PATH" bash scripts/build_linux.sh
 
-      - name: Publish GitHub Release (Obtainium-compatible)
-        if: steps.check.outputs.exists == 'false' || inputs.force_rebuild == true
+      - name: Assemble candidate evidence
+        if: steps.identity.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SOURCE_SHA: ${{ github.sha }}
+          UPSTREAM_NAME: ${{ steps.fetch.outputs.version_name }}
+          UPSTREAM_CODE: ${{ steps.fetch.outputs.version_code }}
+          FINAL_NAME: ${{ steps.identity.outputs.release_version_name }}
+          FINAL_CODE: ${{ steps.identity.outputs.release_version_code }}
+          BUILD_NAME: ${{ steps.build.outputs.version_name }}
+          BUILD_CODE: ${{ steps.build.outputs.version_code }}
+          BUILD_UPSTREAM_NAME: ${{ steps.build.outputs.upstream_version_name }}
+          BUILD_UPSTREAM_CODE: ${{ steps.build.outputs.upstream_version_code }}
+          DEVICE_APK: ${{ steps.build.outputs.device_apk }}
+          EMULATOR_APK: ${{ steps.build.outputs.emulator_apk }}
+          EXPECTED_RELEASE_SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
         run: |
-          TAG="v${{ steps.build.outputs.version_name }}"
-          TITLE="v${{ steps.build.outputs.version_name }} (Fast Guest Route-Planner)"
-          NOTES="$(cat <<EOF
-          Automated guest-fast standalone ARM64 build of \`com.egged.egg\` **${{ steps.build.outputs.version_name }}** (\`versionCode=${{ steps.build.outputs.version_code }}\`).
+          set -euo pipefail
+          test "$BUILD_NAME" = "$FINAL_NAME"
+          test "$BUILD_CODE" = "$FINAL_CODE"
+          test "$BUILD_UPSTREAM_NAME" = "$UPSTREAM_NAME"
+          test "$BUILD_UPSTREAM_CODE" = "$UPSTREAM_CODE"
+          python3 scripts/release_candidate.py prepare \
+            --dist dist --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" \
+            --source-sha "$SOURCE_SHA" --upstream-name "$UPSTREAM_NAME" \
+            --upstream-code "$UPSTREAM_CODE" --version-name "$BUILD_NAME" \
+            --version-code "$BUILD_CODE" --device-apk "$DEVICE_APK" \
+            --emulator-apk "$EMULATOR_APK" --expected-signer "$EXPECTED_RELEASE_SIGNER_SHA256"
 
-          ### Included APKs
-          - **\`$(basename "${{ steps.build.outputs.device_apk }}")\`** — **Real ARM64 Android phones** (\`extractNativeLibs=false\`, 16 KB aligned, recommended for Obtainium)
-          - **\`$(basename "${{ steps.build.outputs.emulator_apk }}")\`** — **Android emulators / fallback** (\`extractNativeLibs=true\`)
-
-          ### Optimizations Applied
-          - Precompiled Hermes HBC bytecode (\`STORED\`, 4 KB aligned)
-          - All \`classes*.dex\` stored uncompressed (\`STORED\`) for zero-copy ART \`mmap\`
-          - Direct \`MAIN\`/\`LAUNCHER\` on \`co.hopon.busnearby_sdk.MainActivity\`
-          - Removed Braze, AppsFlyer, RavPass/IsraPass login/payment init, throwaway WebView init, \`SMSProvider\`, \`PicassoProvider\`, \`WorkManagerInitializer\`, and 11 Firebase telemetry/Crashlytics/FIAM/Analytics/Sessions registrars
-          - Early \`ReactHost.start()\` pre-warm in \`RavPassApp.onCreate()\`
-          - \`HttpLoggingInterceptor.Level.BODY\` → \`NONE\`
-          - \`hideQR=true\` & \`hideDrawer=true\` guest planner mode
-
-          ### SHA-256
-          \`\`\`
-          $(cat dist/SHA256SUMS.txt)
-          \`\`\`
-          EOF
-          )"
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              "${{ steps.build.outputs.device_apk }}" \
-              "${{ steps.build.outputs.emulator_apk }}" \
-              dist/SHA256SUMS.txt --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
-          else
-            gh release create "$TAG" \
-              "${{ steps.build.outputs.device_apk }}" \
-              "${{ steps.build.outputs.emulator_apk }}" \
-              dist/SHA256SUMS.txt \
-              --title "$TITLE" \
-              --notes "$NOTES"
-          fi
+      - name: Upload immutable run-scoped candidate
+        if: steps.identity.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/candidate/
+          if-no-files-found: error
+          retention-days: 30

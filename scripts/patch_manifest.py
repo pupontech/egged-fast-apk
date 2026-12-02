@@ -41,17 +41,22 @@ META_OVERRIDES = {
 }
 
 
-def main() -> None:
-    if len(sys.argv) != 2:
-        print("Usage: patch_manifest.py <AndroidManifest.xml>", file=sys.stderr)
-        sys.exit(2)
-
-    manifest_path = sys.argv[1]
+def patch_manifest(manifest_path, *, extract_native_libs=None, version_name=None,
+                   version_code=None, configure_only=False):
     tree = ET.parse(manifest_path)
     root = tree.getroot()
     app = root.find("application")
     if app is None:
         raise RuntimeError("<application> not found in AndroidManifest.xml")
+    if extract_native_libs is not None:
+        app.set(a("extractNativeLibs"), "true" if extract_native_libs else "false")
+    if version_name is not None:
+        root.set(a("versionName"), version_name)
+    if version_code is not None:
+        root.set(a("versionCode"), str(version_code))
+    if configure_only:
+        tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
+        return
 
     # 1. Move MAIN/LAUNCHER from RPMainActivity to co.hopon.busnearby_sdk.MainActivity
     rp_act = None
@@ -116,4 +121,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) != 2:
+        sys.exit("Usage: patch_manifest.py <AndroidManifest.xml>")
+    patch_manifest(sys.argv[1])
