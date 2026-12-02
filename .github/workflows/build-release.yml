@@ -65,8 +65,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p tools
-          curl -fsSL -o tools/apkeep https://github.com/EFForg/apkeep/releases/download/0.18.0/apkeep-x86_64-unknown-linux-gnu
-          echo 'c1e89d5cad5852bdbec44617c56fcf0fbd12edfd4bfd9f399f8e852f0b3bee27  tools/apkeep' | sha256sum -c -
+          curl -fsSL -o tools/apkeep https://github.com/EFForg/apkeep/releases/download/1.1.0/apkeep-x86_64-unknown-linux-gnu
+          echo 'badd7ad9fa7d2f32abe01eaf33b7ff086361a95bbc000a33bf44b630d4bf2140  tools/apkeep' | sha256sum -c -
           chmod +x tools/apkeep
           curl -fsSL -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
           echo 'dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  tools/apktool.jar' | sha256sum -c -
