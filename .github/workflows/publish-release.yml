@@ -44,18 +44,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-
       - name: Install Android build-tools
         run: |
           set -euo pipefail
-          set +o pipefail
-          yes | sdkmanager --install 'build-tools;35.0.0'
-          SDK_STATUS=${PIPESTATUS[1]}
-          set -o pipefail
-          test "$SDK_STATUS" -eq 0
-          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+          BT_DIR="${ANDROID_HOME}/build-tools/35.0.0"
+          if [[ ! -d "$BT_DIR" ]]; then
+            SDKMGR="$(command -v sdkmanager || find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+            set +o pipefail
+            yes | "$SDKMGR" --install 'build-tools;35.0.0'
+            SDK_STATUS=${PIPESTATUS[1]}
+            set -o pipefail
+            test "$SDK_STATUS" -eq 0
+          fi
+          echo "$BT_DIR" >> "$GITHUB_PATH"
 
       - name: Download candidate from exact run
         env:

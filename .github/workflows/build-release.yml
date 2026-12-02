@@ -61,9 +61,6 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-
       - name: Install pinned build tools
         run: |
           set -euo pipefail
@@ -77,12 +74,15 @@ jobs:
           echo 'a9cd40df818845456be6d696de6110c89edf4b0a0580cb83438ed6b25a366e67  tools/APKEditor.jar' | sha256sum -c -
           npm install --no-save --ignore-scripts hermes-compiler@250829098.0.16
           chmod +x node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
-          set +o pipefail
-          yes | sdkmanager --install 'build-tools;35.0.0'
-          SDK_STATUS=${PIPESTATUS[1]}
-          set -o pipefail
-          test "$SDK_STATUS" -eq 0
           BT_DIR="${ANDROID_HOME}/build-tools/35.0.0"
+          if [[ ! -d "$BT_DIR" ]]; then
+            SDKMGR="$(command -v sdkmanager || find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+            set +o pipefail
+            yes | "$SDKMGR" --install 'build-tools;35.0.0'
+            SDK_STATUS=${PIPESTATUS[1]}
+            set -o pipefail
+            test "$SDK_STATUS" -eq 0
+          fi
           echo "$BT_DIR" >> "$GITHUB_PATH"
 
       - name: Fetch upstream package
