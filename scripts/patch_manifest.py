@@ -117,6 +117,10 @@ def patch_manifest(manifest_path, *, extract_native_libs=None, version_name=None
             overrides += 1
     print(f"[ok] Updated {overrides} analytics/messaging auto-init meta-data entries")
 
+    # 5. Request largeHeap to reduce blocking NativeAlloc GC pauses during RN + Maps startup
+    app.set(a("largeHeap"), "true")
+    print("[ok] Enabled android:largeHeap=true on <application>")
+
     tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
 
 

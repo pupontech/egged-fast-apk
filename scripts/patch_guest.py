@@ -202,6 +202,182 @@ def patch_http_logging(dex_root: pathlib.Path) -> None:
         print("[skip] RavPass.smali: no Level.BODY found")
 
 
+def patch_maps_prewarm(dex_root: pathlib.Path) -> None:
+    """Schedule Google Maps Renderer.LATEST pre-warm right after first frame."""
+    main_act = find_smali(dex_root, "co/hopon/busnearby_sdk/MainActivity.smali")
+    if not main_act:
+        print("[skip] busnearby_sdk/MainActivity.smali not found")
+        return
+
+    helper_dir = dex_root / "smali" / "co" / "hopon" / "startup"
+    helper_dir.mkdir(parents=True, exist_ok=True)
+    helper_smali = helper_dir / "MapsPrewarm.smali"
+    helper_smali.write_text(
+        """.class public final Lco/hopon/startup/MapsPrewarm;
+.super Ljava/lang/Object;
+.implements Ljava/lang/Runnable;
+
+.field private static sScheduled:Z
+
+.field private final ctx:Landroid/content/Context;
+
+.method private constructor <init>(Landroid/content/Context;)V
+    .locals 0
+
+    invoke-direct {p0}, Ljava/lang/Object;-><init>()V
+
+    iput-object p1, p0, Lco/hopon/startup/MapsPrewarm;->ctx:Landroid/content/Context;
+
+    return-void
+.end method
+
+.method public static schedule(Landroid/app/Activity;)V
+    .locals 2
+
+    sget-boolean v0, Lco/hopon/startup/MapsPrewarm;->sScheduled:Z
+
+    if-eqz v0, :cond_go
+
+    return-void
+
+    :cond_go
+    const/4 v0, 0x1
+
+    sput-boolean v0, Lco/hopon/startup/MapsPrewarm;->sScheduled:Z
+
+    if-nez p0, :cond_ok
+
+    return-void
+
+    :cond_ok
+    invoke-virtual {p0}, Landroid/app/Activity;->getWindow()Landroid/view/Window;
+
+    move-result-object v0
+
+    if-eqz v0, :cond_end
+
+    invoke-virtual {v0}, Landroid/view/Window;->getDecorView()Landroid/view/View;
+
+    move-result-object v0
+
+    if-eqz v0, :cond_end
+
+    new-instance v1, Lco/hopon/startup/MapsPrewarm;
+
+    invoke-virtual {p0}, Landroid/content/Context;->getApplicationContext()Landroid/content/Context;
+
+    move-result-object p0
+
+    invoke-direct {v1, p0}, Lco/hopon/startup/MapsPrewarm;-><init>(Landroid/content/Context;)V
+
+    invoke-virtual {v0, v1}, Landroid/view/View;->post(Ljava/lang/Runnable;)Z
+
+    :cond_end
+    return-void
+.end method
+
+.method public final run()V
+    .locals 3
+
+    :try_start_0
+    iget-object v0, p0, Lco/hopon/startup/MapsPrewarm;->ctx:Landroid/content/Context;
+
+    sget-object v1, Lcom/google/android/gms/maps/MapsInitializer$Renderer;->LATEST:Lcom/google/android/gms/maps/MapsInitializer$Renderer;
+
+    const/4 v2, 0x0
+
+    invoke-static {v0, v1, v2}, Lcom/google/android/gms/maps/MapsInitializer;->initialize(Landroid/content/Context;Lcom/google/android/gms/maps/MapsInitializer$Renderer;Lcom/google/android/gms/maps/OnMapsSdkInitializedCallback;)I
+    :try_end_0
+    .catchall {:try_start_0 .. :try_end_0} :catchall_0
+
+    :catchall_0
+    return-void
+.end method
+""",
+        encoding="utf-8",
+    )
+
+    text = main_act.read_text(encoding="utf-8")
+    if "Lco/hopon/startup/MapsPrewarm;->schedule" in text:
+        print("[skip] MainActivity.onCreate already calls MapsPrewarm.schedule")
+        return
+    anchor = "invoke-super {p0, p1}, Lco/hopon/busnearby_sdk/d;->onCreate(Landroid/os/Bundle;)V"
+    idx = text.find(anchor)
+    if idx < 0:
+        print("[skip] MainActivity super.onCreate anchor not found")
+        return
+    end = text.find("\n", idx)
+    insert = "\n    invoke-static {p0}, Lco/hopon/startup/MapsPrewarm;->schedule(Landroid/app/Activity;)V\n"
+    main_act.write_text(text[: end + 1] + insert + text[end + 1 :], encoding="utf-8")
+    print("[ok] MainActivity.onCreate: scheduled post-first-frame MapsInitializer(LATEST) pre-warm")
+
+
+def patch_dedupe_map_style(dex_root: pathlib.Path) -> None:
+    """Skip redundant GoogleMap.setMapStyle() calls when view + JSON style are unchanged."""
+    p = find_smali(dex_root, "com/airbnb/android/react/maps/AirMapManagerLegacy.smali")
+    if not p:
+        print("[skip] AirMapManagerLegacy.smali not found")
+        return
+    text = p.read_text(encoding="utf-8")
+    if "sLastStyleViewHash" in text:
+        print("[skip] AirMapManagerLegacy.setMapStyle already deduplicated")
+        return
+
+    # Add two static fields right before # direct methods (or # virtual methods)
+    fields = (
+        "\n# static fields\n"
+        ".field private static sLastStyle:Ljava/lang/String;\n\n"
+        ".field private static sLastStyleViewHash:I\n\n"
+    )
+    anchor_hdr = "# direct methods"
+    hdr_idx = text.find(anchor_hdr)
+    if hdr_idx < 0:
+        print("[skip] AirMapManagerLegacy header anchor not found")
+        return
+    text = text[:hdr_idx] + fields + text[hdr_idx:]
+
+    m = re.search(
+        r"(?ms)^\.method public setMapStyle\([^)]+\)V\r?\n.*?^\.end method",
+        text,
+    )
+    if not m:
+        print("[skip] AirMapManagerLegacy.setMapStyle not found")
+        return
+    method = m.group(0)
+    try_idx = method.find(":try_start_0")
+    if try_idx < 0:
+        print("[skip] AirMapManagerLegacy.setMapStyle :try_start_0 not found")
+        return
+    dedupe = """    invoke-static {p1}, Ljava/lang/System;->identityHashCode(Ljava/lang/Object;)I
+
+    move-result v3
+
+    sget v4, Lcom/airbnb/android/react/maps/AirMapManagerLegacy;->sLastStyleViewHash:I
+
+    if-ne v3, v4, :cond_apply_style
+
+    sget-object v4, Lcom/airbnb/android/react/maps/AirMapManagerLegacy;->sLastStyle:Ljava/lang/String;
+
+    invoke-virtual {p2, v4}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v4
+
+    if-eqz v4, :cond_apply_style
+
+    return-void
+
+    :cond_apply_style
+    sput v3, Lcom/airbnb/android/react/maps/AirMapManagerLegacy;->sLastStyleViewHash:I
+
+    sput-object p2, Lcom/airbnb/android/react/maps/AirMapManagerLegacy;->sLastStyle:Ljava/lang/String;
+
+"""
+    new_method = method[:try_idx] + dedupe + method[try_idx:]
+    new_text = text[: m.start()] + new_method + text[m.end() :]
+    p.write_text(new_text, encoding="utf-8")
+    print("[ok] AirMapManagerLegacy.setMapStyle: deduplicated repeated style applications")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         print("Usage: patch_guest.py <apktool-dex-dir>", file=sys.stderr)
@@ -212,6 +388,8 @@ def main() -> None:
     patch_rpmain_trampoline(dex_root)
     patch_bnb_launch_options(dex_root)
     patch_http_logging(dex_root)
+    patch_maps_prewarm(dex_root)
+    patch_dedupe_map_style(dex_root)
 
 
 if __name__ == "__main__":
