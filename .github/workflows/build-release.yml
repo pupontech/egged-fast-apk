@@ -65,9 +65,6 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p tools
-          curl -fsSL -o tools/apkeep https://github.com/EFForg/apkeep/releases/download/1.1.0/apkeep-x86_64-unknown-linux-gnu
-          echo 'badd7ad9fa7d2f32abe01eaf33b7ff086361a95bbc000a33bf44b630d4bf2140  tools/apkeep' | sha256sum -c -
-          chmod +x tools/apkeep
           curl -fsSL -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
           echo 'dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  tools/apktool.jar' | sha256sum -c -
           curl -fsSL -o tools/APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar
@@ -90,28 +87,7 @@ jobs:
         env:
           APK_URL: ${{ inputs.apk_url }}
         run: |
-          set -euo pipefail
-          mkdir -p upstream
-          if [[ -n "$APK_URL" ]]; then
-            [[ "$APK_URL" == https://* ]] || { echo 'apk_url must use HTTPS'; exit 1; }
-            INPUT_FILE=upstream/manual-input
-            curl -fsSL --proto '=https' --proto-redir '=https' --output "$INPUT_FILE" -- "$APK_URL"
-          else
-            ./tools/apkeep -a com.egged.egg -d apk-pure -o 'acknowledge_dangers=true,arch=arm64-v8a' upstream/
-            INPUT_FILE="$(find upstream -maxdepth 1 \( -name '*.xapk' -o -name '*.apk' \) -type f | head -n 1)"
-          fi
-          test -n "$INPUT_FILE"
-          echo "input_file=$INPUT_FILE" >> "$GITHUB_OUTPUT"
-          PROBE_ROOT="$(mktemp -d "$RUNNER_TEMP/source-probe.XXXXXX")"
-          python3 scripts/apk_inputs.py prepare "$INPUT_FILE" "$PROBE_ROOT/staged" > "$PROBE_ROOT/source.json"
-          python3 - "$PROBE_ROOT/source.json" "$GITHUB_OUTPUT" <<'PY'
-          import json, pathlib, sys
-          source = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          if source.get('package_name') != 'com.egged.egg':
-              raise SystemExit('Unexpected upstream package name')
-          with pathlib.Path(sys.argv[2]).open('a') as output:
-              print(f"version_name={source['version_name']}\nversion_code={source['version_code']}", file=output)
-          PY
+          python3 -B scripts/fetch_upstream.py upstream
 
       - name: Skip identity already promoted
         id: identity
