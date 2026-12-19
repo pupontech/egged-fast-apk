@@ -4,14 +4,14 @@ A standalone ARM64 build of Egged / Bus Nearby (`com.egged.egg`) that opens dire
 
 ## Downloads and updates
 
-The automated `v10.2.30` release omitted the native libraries required to launch. Use the assets from [`v10.2.30-guest-v4`](https://github.com/pupontech/egged-fast-apk/releases/tag/v10.2.30-guest-v4) until a corrected release is promoted.
+The current release is [`v10.2.30.3`](https://github.com/pupontech/egged-fast-apk/releases/tag/v10.2.30.3) (`versionCode=400001139`), built from publisher-signed upstream `10.2.30`. It has been confirmed working on a physical ARM64 phone.
 
-- `egg-guest-v4-arm64-device.apk` is the physical ARM64 phone build.
-- `egg-guest-v4-arm64.apk` extracts its native libraries. Use it with an ARM64 emulator or an emulator with working ARM translation.
+- `egg-guest-v10.2.30.3-arm64-device.apk` is the physical ARM64 phone build.
+- `egg-guest-v10.2.30.3-arm64.apk` extracts its native libraries. Use it with an ARM64 emulator or an emulator with working ARM translation.
 
 Android 9 or later is required. The official Play app uses a different signing certificate. Android requires removing that installation before installing this variant under the same package name. Removing the official app can erase its local data.
 
-Once a corrected release is promoted, add `https://github.com/pupontech/egged-fast-apk` in Obtainium and enter `arm64-device\.apk$` under **Filter APKs by Regular Expression**, or import [`obtainium-config.json`](obtainium-config.json). Updates require a matching signing certificate and a higher Android version code.
+Add `https://github.com/pupontech/egged-fast-apk` in Obtainium and enter `arm64-device\.apk$` under **Filter APKs by Regular Expression**, or import [`obtainium-config.json`](obtainium-config.json). Updates require a matching signing certificate and a higher Android version code.
 
 ## What the benchmark measured
 
